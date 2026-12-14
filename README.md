@@ -265,7 +265,8 @@ That link is the action vocabulary only (observe, move, turn, stop, save_place, 
 the kinds of safety limits; the prompt and the code here are our own, and the limit values are Scout's (see
 "Where it differs from Scout").
 
-A remix of Scout (grand-wizard-create/scout@0.1.0), whose step loop and limits it keeps.
+Built from Scout, our own Create 2 app (Apache-2.0), whose step loop and limits it keeps. Scout is not in the store
+yet; once it is, this app will be listed as its remix.
 
 ## License
 

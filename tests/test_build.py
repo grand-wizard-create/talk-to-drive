@@ -74,7 +74,7 @@ def test_the_notice_credits_without_inventing_a_copyright_holder() -> None:
 def test_the_manifest_fields() -> None:
     tool = _pyproject()["tool"]["monorobot"]
     assert tool["network"] is True and tool["whats_new"] == "First version." and tool["license"] == "Apache-2.0"
-    assert tool["robots"] == ["softbank_pepper"] and tool["remix_of"] == "grand-wizard-create/scout@0.1.0"
+    assert tool["robots"] == ["softbank_pepper"] and "remix_of" not in tool
 
 
 @pytest.mark.slow
@@ -85,7 +85,7 @@ def test_monorobot_build_packages_it(tmp_path: Path) -> None:
     assert "unitree_go2" not in manifest["compat"]["robots"]
     assert manifest["permissions"]["network"] is True
     assert manifest["whats_new"] == "First version." and manifest["license"] == "Apache-2.0"
-    assert manifest["remix_of"] == "grand-wizard-create/scout@0.1.0"
+    assert "remix_of" not in manifest, "Scout is not in the store yet"
     assert [slot["name"] for slot in manifest["api_keys"]] == ["model"]
     assert manifest["api_keys"][0]["providers"] == ["openrouter"] and manifest["api_keys"][0]["required"] is False
     for member in ("main.py", "robot.yaml", "pyproject.toml", "README.md", "LICENSE", "NOTICE"):

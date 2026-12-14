@@ -1,16 +1,25 @@
 [project]
-name = "scout"
+name = "talk-to-drive"
 version = "0.1.0"
-description = "The Create 2 looks for something you name, one short, slow move at a time."
+description = "Tell your iRobot Create 2 or Pepper where to go in plain words. Each step a vision model looks through the camera and picks one short, slow move; the robot stands still while it thinks. It can remember named places during a run. Preview: tested only with a stand-in model and simulated robots, not yet run on a real robot."
 requires-python = ">=3.12"
 dependencies = ["monorobot"]
 
 [tool.monorobot]
 author = "grand-wizard-create"
-description = "The Create 2 looks for something you name, one short, slow move at a time."
+description = "Tell your iRobot Create 2 or Pepper where to go in plain words. Each step a vision model looks through the camera and picks one short, slow move; the robot stands still while it thinks. It can remember named places during a run. Preview: tested only with a stand-in model and simulated robots, not yet run on a real robot."
 license = "Apache-2.0"
 network = true
+robots = ["softbank_pepper"]
+inputs = ["text"]
+remix_of = "grand-wizard-create/scout@0.1.0"
 whats_new = "First version."
+
+[[tool.monorobot.api_keys]]
+name = "model"
+providers = ["openrouter"]
+required = false
+description = "Looks at each camera picture and picks the next move. Needed to drive; rehearse makes no model call."
 
 [build-system]
 requires = ["hatchling"]
@@ -18,3 +27,14 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: builds the package, or drives the real Create 2 driver on a pseudo-terminal (tens of seconds)"]

@@ -6,5 +6,6 @@ robot:
 devices:
   - name: front_cam
     type: camera
-    required: true
+    required: false
+    description: a webcam low on the Create 2's front, facing ahead (Pepper uses its own head camera instead)
     kwargs: {resolution: [1280, 720]}

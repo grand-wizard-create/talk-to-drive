@@ -3,7 +3,8 @@ Talk to Drive
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 A remix of Scout (grand-wizard-create/scout@0.1.0), Apache License, Version 2.0: the step loop, the
-movement limits and the Create 2 test doubles come from Scout.
+movement limits (with the changes the README lists under "Where it differs from Scout") and the Create 2
+test doubles come from Scout.
 
 Tool set and safety defaults inspired by Unitree RobotSkills g1d-r1d-navigation (Apache-2.0),
 https://github.com/unitreerobotics/unitree_robotskills (commit 8385ad7, skills/g1d-r1d-navigation).

@@ -216,6 +216,26 @@ def test_the_leash_keeps_every_drive_within_1_2_m_of_the_start(main, data_dir, f
     assert rig.robot.max_from_start <= main.LEASH_M + 0.02
 
 
+def test_a_pepper_move_cut_short_by_typed_stop_still_counts_for_the_leash(main, data_dir, fake_key, standin):
+    standin.answers.extend([answer("move", distance_m=0.5), answer("move", distance_m=0.5),
+                            answer("move", distance_m=0.5), answer("move", distance_m=0.5),
+                            answer("move", distance_m=0.5), answer("finish")])
+    rig = Rig(main, data_dir, models_url=standin.url, robot=PEPPER)
+    for _ in range(2):                            # two missions, each a 0.5 m move stopped after about 3 s
+        rig.run(lambda r: r.app.phase == "waiting")
+        rig.inbox.say("go far")
+        rig.run(lambda r: r.app.phase == "moving")
+        started = rig.clock()
+        rig.run(lambda r, t0=started: r.clock() - t0 >= 3.0)
+        rig.inbox.say("stop")
+        rig.tick()
+        assert rig.app.outcomes[-1] == "stopped" and not rig.robot.moving()
+    assert rig.app.estimate[0] == pytest.approx(rig.robot.x, abs=0.05) and rig.robot.x > 0.6
+    assert rig.mission("go far") == "finished"    # 0.5 m more would pass 1.2 m: not done
+    assert len(rig.robot.drives()) == 2 and "not done, it would end more than 1.2 m" in user_text(chats(standin)[-1])
+    assert rig.robot.max_from_start <= main.LEASH_M + 0.02
+
+
 def test_the_leash_holds_on_pepper_by_its_estimate(main, data_dir, fake_key, standin):
     standin.answers.extend([answer("move", distance_m=0.5)] * 3 + [answer("finish")])
     rig = Rig(main, data_dir, models_url=standin.url, robot=PEPPER)
@@ -224,12 +244,23 @@ def test_the_leash_holds_on_pepper_by_its_estimate(main, data_dir, fake_key, sta
     assert rig.app.estimate[0] == pytest.approx(1.0, abs=0.02)
 
 
-def test_more_than_a_full_turn_without_driving_ends_the_mission(main, data_dir, fake_key, standin):
-    standin.answers.extend([answer("turn", angle_deg=170), answer("turn", angle_deg=-170),
-                            answer("turn", angle_deg=30)])
+def test_a_fourth_turn_in_a_row_without_driving_ends_the_mission(main, data_dir, fake_key, standin):
+    standin.answers.extend([answer("turn", angle_deg=10), answer("turn", angle_deg=-10),
+                            answer("move", distance_m=0.1),
+                            answer("turn", angle_deg=10), answer("turn", angle_deg=-10), answer("turn", angle_deg=10),
+                            answer("turn", angle_deg=-10)])
     rig = Rig(main, data_dir, models_url=standin.url)
     assert rig.mission("spin") == "turning"
-    assert len(rig.robot.drives()) == 2
+    assert [d[1] != 0.0 for d in rig.robot.drives()] == [True, True, False, True, True, True]   # a drive resets it
+
+
+def test_the_leash_counts_backing_up_too(main, data_dir, fake_key, standin):
+    rig = Rig(main, data_dir, models_url=standin.url)
+    rig.setup()
+    rig.app.mission = main.Mission(text="t", started=rig.clock(), spent_at_start=0.0, just_bumped=True)
+    rig.robot.ox, rig.robot.otheta = 1.15, math.pi  # 1.15 m out by the odometry, facing the start: back is away
+    rig.app._try_move(main.Move("back 0.10 m", rig.app.profile, meters=-main.BACK_M), rig.clock())
+    assert rig.robot.drives() == [] and "it would end more than 1.2 m" in rig.app.mission.history[-1]
 
 
 def test_an_unknown_place_is_not_done(main, data_dir, fake_key, standin):
@@ -305,6 +336,21 @@ def test_without_the_sensors_it_still_ends_a_blocked_move(main, data_dir, fake_k
     assert not rig.robot.moving()
 
 
+@pytest.mark.parametrize("trouble", ["wheel_drop", "cliff", "passive"])
+def test_trouble_while_the_model_thinks_ends_the_run_before_any_move(main, data_dir, fake_key, standin, trouble):
+    standin.answers.extend([answer("turn", angle_deg=45, delay_s=0.3)])
+    rig = Rig(main, data_dir, models_url=standin.url)
+    _thinking(rig)
+    if trouble == "wheel_drop":
+        rig.robot.wheel_drop = True
+    elif trouble == "cliff":
+        rig.robot.cliff = True
+    rig.robot.mode = 1                            # Safe mode drops to Passive, as the firmware does
+    rig.run(lambda r: r.app.phase in ("ended", "halted"))
+    assert rig.finished and rig.app.outcomes == ["run ended"]
+    assert "move_base" not in rig.robot.names()   # the engine's move_base would re-arm Safe mode and drive
+
+
 def test_a_stuck_loop_is_caught_by_the_guard(main, data_dir, fake_key, standin):
     standin.answers.extend([answer("turn", angle_deg=90)])
     rig = Rig(main, data_dir, models_url=standin.url)
@@ -378,13 +424,30 @@ def test_a_model_that_never_answers_ends_the_mission(main, data_dir, fake_key, s
 # --------------------------------------------------------------------------- budgets
 
 
-def test_the_worst_step_is_about_five_cents_and_a_dollar_buys_at_least_16(main):
-    one = main.worst_step_cost(len(main.SYSTEM_PROMPT) + 2500, 1)
-    two = main.worst_step_cost(len(main.SYSTEM_PROMPT) + 2500, 2)
-    assert 0.050 < one < 0.055 and 0.057 < two < 0.061
-    assert math.floor(1.00 / two) >= 16
+def test_the_longest_prompt_fits_the_worst_case(main, data_dir, fake_key, standin):
+    rig = Rig(main, data_dir, models_url=standin.url)
+    rig.setup()
+    app = rig.app
+    long_name = "p" * main.PLACE_NAME_MAX
+    for n in range(main.MAX_PLACES):
+        name = f"{n}{long_name}"[:main.PLACE_NAME_MAX]
+        app.places[name] = main.Place(name, (-0.5, 0.5, 1.0), b"x", "s" * main.SEEN_MAX)
+    mission = main.Mission(text="m" * main.MISSION_MAX, started=rig.clock(), spent_at_start=0.0, show_places=True,
+                           target=name, just_bumped=True, retry_note="r" * main.NOTE_MAX)
+    app.mission = mission
+    for _ in range(main.HISTORY_STEPS + 2):
+        app._note("n" * 1000 + ": not done, no place is saved under that name (saved: " + ", ".join(app.places))
+    prompt = app._prompt(rig.clock())
+    assert 3000 < len(prompt) <= main.WORST_PROMPT_CHARS
+
+
+def test_the_worst_step_is_about_six_cents_and_a_dollar_buys_at_least_15(main):
+    one = main.worst_step_cost(len(main.SYSTEM_PROMPT) + main.WORST_PROMPT_CHARS, 1)
+    two = main.worst_step_cost(len(main.SYSTEM_PROMPT) + main.WORST_PROMPT_CHARS, 2)
+    assert 0.055 < one < 0.06 and 0.06 < two < 0.065
+    assert math.floor(1.00 / two) >= 15
     readme = (APP_DIR / "README.md").read_text()
-    assert "about $0.05" in readme and "about $0.06" in readme and "at least 16 steps" in readme
+    assert "about $0.06 per step at most" in readme and "at least 15 steps" in readme and "5,000" in readme
 
 
 def test_the_apps_worst_case_is_the_clients_own(main, data_dir, fake_key, standin):
@@ -468,6 +531,18 @@ def test_stop_during_a_move_stops_the_wheels_and_nothing_moves_after(main, data_
         rig.tick()
     rig.app.on_shutdown()
     assert rig.robot.drives() == [(0.12, 0.0)] and rig.robot.x < 0.2
+
+
+def test_the_sdks_stop_ends_with_on_shutdown_alone(main, data_dir, fake_key, standin):
+    """The SDK's Stop sets its stop flag and calls on_shutdown(); loop() is not called again."""
+    standin.answers.append(answer("move", distance_m=0.5, delay_s=30))
+    rig = Rig(main, data_dir, models_url=standin.url)
+    _thinking(rig)
+    pending = rig.app.pending
+    rig.app._request_stop = True
+    rig.app.on_shutdown()
+    assert pending.done() and rig.app.pending is None and rig.app.phase == "halted"
+    assert rig.robot.names()[-1] == "stop_base" and rig.robot.drives() == []
 
 
 def test_typed_stop_during_a_model_call_ends_the_mission_and_the_app_waits(main, data_dir, fake_key, standin):

@@ -5,7 +5,8 @@ Tell your iRobot Create 2 (iRobot's educational robot) or your Pepper where to g
 and the robot does it and stops before it looks again. It can remember named places during a run and head back
 to them. Preview: tested only with a stand-in model and simulated robots, not yet run on a real robot.
 
-It is Scout plus named places: Scout's step loop and limits, with a few more actions.
+It is Scout plus named places: Scout's step loop and limits (speeds, move lengths, leash, step, time and turn
+limits), with a few more actions. Where it differs from Scout, "Safety" says so.
 
 ## What it does
 
@@ -68,9 +69,10 @@ All on a Mac, on 2026-12-14, with no camera, no microphone, no real robot and no
   odometry), and on the engine's real Create 2 driver talking to a fake robot on a pseudo-terminal. Pictures are
   drawn. The model is the SDK's stand-in OpenRouter on this computer, so no real model was called.
 - They cover every move at the edges of the limits on both robots, every `navigate_to` leg from a grid of
-  poses, reading the model's answer, the leash, the bump and cliff stops, the mission and run budgets, Stop and
-  typed `stop` while the model is answering, a model that fails or never answers, and the rehearsal on both
-  robots.
+  poses, reading the model's answer, the leash (backing up, and Pepper moves cut short by typed `stop`), the
+  bump and cliff stops (and a lifted or no-longer-Safe robot while the model thinks), the mission and run
+  budgets, Stop and typed `stop` while the model is answering, a model that fails or never answers, the
+  `--binding` files below, and the rehearsal on both robots.
 - **It has not yet run on a real Create 2 or a real Pepper**, with a real camera, or with a real model call.
   How long a step takes, what it really costs, and how well it finds things are not measured yet.
 - The test machine has no OpenCV, so pictures went to the model as PNG. A real install with the camera extra
@@ -94,11 +96,13 @@ the serial cable came out it would keep its last command until its own safety st
 ## What it costs
 
 OpenRouter bills each step. Before each step the app holds back the most that step could cost, priced at
-OpenRouter's list (Opus at $4 and $20 per million tokens in and out, Haiku at $0.10 and $0.50), counting a
-full answer from Opus and one from Haiku after it:
+OpenRouter's list as of 2026-10-30 for Opus ($4 and $20 per million tokens in and out; check the live price,
+as the SDK's own price table has no Opus) and the SDK's table for Haiku ($0.10 and $0.50), counting a full
+answer from Opus and one from Haiku after it, and the longest prompt the app can build (about 5,000
+characters: a long mission, ten places described in full, four steps of history):
 
-- **about $0.05 per step at most** with one picture, **about $0.06** when heading for a place (two pictures);
-- each mission has a budget of **$1.00**: at those worst-case figures that is **at least 16 steps** (a mission
+- **about $0.06 per step at most**, with one picture or with two (heading for a place);
+- each mission has a budget of **$1.00**: at those worst-case figures that is **at least 15 steps** (a mission
   has at most 25);
 - each run has a budget of **$3.00**.
 
@@ -125,15 +129,40 @@ OpenRouter's own figure for each step once it runs for real. Give the key a cred
 ## Use it from a terminal
 
 ```bash
+monorobot pull grand-wizard-create/talk-to-drive
 monorobot robot bind irobot_create2 --kwarg port=/dev/cu.usbserial-<id>
 export OPENROUTER_API_KEY=...        # your key; never written to the app's folder
 monorobot start talk-to-drive
 ```
 
-Then write a mission into `request.txt` in the app's data folder; each save is one mission. For Pepper, bind
-`softbank_pepper` with `--kwarg ip=<its address>` and set `type: softbank_pepper` in the app's `robot.yaml`.
-In a terminal run the Create 2's camera comes from the app's `robot.yaml`: set `device_index` under
-`front_cam`'s `kwargs` to the webcam's number from `monorobot device scan` (index 0 is often the Mac's own).
+Then write a mission into `request.txt` in the app's data folder; each save is one mission.
+
+robot.yaml opens camera 0 as `front_cam`, which is often the Mac's own. To pick the webcam, give its number
+from `monorobot device scan` in a run settings file, for example `create2.yaml`, and start with
+`monorobot start talk-to-drive --binding create2.yaml`:
+
+```yaml
+robots:
+  irobot_create2:
+    kwargs: {port: /dev/cu.usbserial-<id>}
+devices:
+  front_cam:
+    kwargs: {device_index: 1}
+```
+
+For Pepper, use a run settings file such as `pepper.yaml` (Pepper uses its own head camera, so it leaves the
+webcam out) with `monorobot start talk-to-drive --binding pepper.yaml`:
+
+```yaml
+run:
+  robot_type: softbank_pepper
+robots:
+  softbank_pepper:
+    kwargs: {ip: <Pepper's address>}
+devices: {}
+```
+
+Don't edit the app's own `robot.yaml`: an update replaces it.
 
 ## Rehearse
 
@@ -162,22 +191,30 @@ The rails, all in the app:
 - **Still while it thinks.** The robot never moves while the model is answering: each move ends, the robot
   stops, and only then is the next picture taken.
 - **No blind reverse.** The camera faces forward, so the robot doesn't back up, except 0.1 m on the Create 2
-  right after a bump. Pepper never backs up.
-- **A leash.** No drive may end more than 1.2 m from where the run started: by the wheel odometry on the
-  Create 2; on Pepper by an estimate from the moves it was sent (this engine gives no Pepper odometry, so on
-  Pepper the leash is approximate).
+  right after a bump (the app's own 10 cm back-off, and then one more 0.1 m if the model asks). Pepper never
+  backs up.
+- **A leash.** No drive, forward or back, may end more than 1.2 m from where the run started: by the wheel
+  odometry on the Create 2; on Pepper by an estimate from the moves it was sent, a move cut short (typed
+  `stop`, a new mission) counted for the time it ran (this engine gives no Pepper odometry, so on Pepper the
+  leash is approximate).
 - **Time limits.** Each move has a time limit, and a separate guard stops the wheels if a move ever outlives
   it. On the Create 2 a move that ends by its time limit less than half done ends the mission (something in
   the way).
 - **The Create 2's sensors.** In Safe mode its firmware stops the wheels at a cliff, a wheel drop or the
   charger. With the engine's sensor readings, the app also stops at once on a bump and backs off 10 cm (three
-  bumps end the mission), and ends the run at a cliff, a wheel drop or anything but Safe mode. Odometry that is
-  out of date ends the run.
-- **Budgets.** A mission ends after 25 steps or 5 minutes, after more than a full turn without driving
-  forward, after 4 steps in a row that move nothing, or before a step that could pass its budget. A run ends
-  after 15 minutes.
+  bumps end the mission), and ends the run at a cliff, a wheel drop or anything but Safe mode, checked while
+  each move runs and again just before each move is sent. Odometry that is out of date ends the run.
+- **Budgets.** A mission ends after 25 steps or 4 minutes, at a fourth turn in a row with no drive forward
+  (`navigate_to`'s turns count), after 4 steps in a row that move nothing, or before a step that could pass its
+  budget. A run ends after 15 minutes.
+- **Where it differs from Scout.** The speeds, caps, leash, step, time and turn limits above are Scout's,
+  except: a move may be any length from 0.05 to 0.5 m and a turn any angle from 10 to 180 degrees (Scout: 0.25
+  or 0.5 m, 30 or 90 degrees); Pepper turns at 0.5 rad/s; each model call has up to 2,000 tokens (Scout:
+  3,000), so that $1 covers at least 15 steps; a mission also ends after 4 steps in a row that move nothing,
+  and before a step that could pass its $1 budget (Scout has a run budget only); and `navigate_to` can drive
+  legs and turns toward a saved place on the Create 2.
 - **Answers it can't use.** One retry with the robot still; a second ends the mission. A refusal, a network or
-  model failure, a missing picture, or a model that takes over 75 seconds also ends it, and the log says why.
+  model failure, a missing picture, or a model that takes over 60 seconds also ends it, and the log says why.
 - **The model's rules.** Its instructions (written for this app) tell it to keep about half a metre from
   anything ahead and about a metre from people, to turn away from stairs, drops, cables and fragile things, and
   never to claim it has arrived where it can't see. A model can get these wrong: the rails above don't depend
@@ -225,7 +262,8 @@ R1-D/G1-D with lidar and SLAM and was tested there; this app is an independent, 
 lidar reflex, no map, slow (seconds per step), approximate when returning to places.
 
 That link is the action vocabulary only (observe, move, turn, stop, save_place, list_places, navigate_to) and
-the kinds of safety limits; the prompt, the code and the limits here are our own.
+the kinds of safety limits; the prompt and the code here are our own, and the limit values are Scout's (see
+"Where it differs from Scout").
 
 A remix of Scout (grand-wizard-create/scout@0.1.0), whose step loop and limits it keeps.
 

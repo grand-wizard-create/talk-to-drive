@@ -91,3 +91,24 @@ def test_monorobot_build_packages_it(tmp_path: Path) -> None:
     for member in ("main.py", "robot.yaml", "pyproject.toml", "README.md", "LICENSE", "NOTICE"):
         assert any(n == member or n.endswith("/" + member) for n in names), member
     assert not any("/tests/" in f"/{n}" for n in names), "the tests were packaged"
+
+
+def test_the_readmes_run_settings_files_fit_the_app(tmp_path):
+    """The terminal section's --binding files read as the engine reads them and give the robot it says."""
+    from monorobot.sdk.app_config import AppConfig
+    from monorobot.sdk.bindings import apply_run_settings, load_run_settings
+
+    section = _readme().partition("## Use it from a terminal")[2].partition("\n## ")[0]
+    blocks = re.findall(r"```yaml\n(.*?)```", section, re.S)
+    assert len(blocks) == 2
+    config = AppConfig.load(APP_DIR / "robot.yaml")
+    results = []
+    for n, block in enumerate(blocks):
+        path = tmp_path / f"{n}.yaml"
+        path.write_text(block.replace("<Pepper's address>", "192.0.2.1"))
+        results.append(apply_run_settings(config, load_run_settings(path),
+                                          app_robots=["irobot_create2", "softbank_pepper"]))
+    create2, pepper = results
+    assert create2.robot.type == "irobot_create2" and create2.devices[0].kwargs["device_index"] == 1
+    assert pepper.robot.type == "softbank_pepper" and pepper.robot.kwargs == {"ip": "192.0.2.1"}
+    assert pepper.devices == []

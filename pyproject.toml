@@ -1,0 +1,20 @@
+[project]
+name = "scout"
+version = "0.1.0"
+description = "The Create 2 looks for something you name, one short, slow move at a time."
+requires-python = ">=3.12"
+dependencies = ["monorobot"]
+
+[tool.monorobot]
+author = "grand-wizard-create"
+description = "The Create 2 looks for something you name, one short, slow move at a time."
+license = "Apache-2.0"
+network = true
+whats_new = "First version."
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

@@ -1,0 +1,10 @@
+rate_hz: 20
+robot:
+  type: irobot_create2
+  isolate: true
+  kwargs: {}
+devices:
+  - name: front_cam
+    type: camera
+    required: true
+    kwargs: {resolution: [1280, 720]}
